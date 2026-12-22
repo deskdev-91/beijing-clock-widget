@@ -1,0 +1,11 @@
+# 构建中间件 / 自检产物
+_build/
+*.pdb
+*.obj
+*.tmp
+Thumbs.db
+
+# 编译产物 / 截图 / 旧备份（不随源码仓库发布）
+*.exe
+preview/
+source/_bak/
