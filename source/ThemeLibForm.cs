@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// 独立主题库：31 类 · 450 套整套配色（背景 / 时间字 / 日期字；渐变类为双色底）
+// 独立主题库：31 类 · 1050 套整套配色（背景 / 时间字 / 日期字；渐变类为双色底）
 class ThemeLibForm : Form
 {
     const float UI = 1.34f;
@@ -22,9 +22,9 @@ class ThemeLibForm : Form
     // 「动态」是虚拟分类：配色完全沿用当前这套，只让背景动起来
     static readonly int dynCat = 31;
 
-    // 每一类实际有几套（默认 12；「极地」24 套分两页，「精选」14 套，「典藏」52 套）
-    static readonly int[] catSize = BuildSizes();
-    static int[] BuildSizes()
+    // 每类手工调配的种子套数（默认 12；「极地」24，「精选」14，「典藏」52）
+    static readonly int[] seedSize = BuildSeedSizes();
+    static int[] BuildSeedSizes()
     {
         var a = new int[catNames.Length];
         for (int i = 0; i < a.Length; i++) a[i] = 12;
@@ -37,14 +37,66 @@ class ThemeLibForm : Form
         return a;
     }
 
-    // 每类在 themes 里的起始行
-    static readonly int[] catStart = BuildStarts();
-    static int[] BuildStarts()
+    const int TargetTotal = 1050;
+    static readonly int[] catSize;
+    static readonly int[] catStart;
+    static readonly string[,] themes;
+
+    static int SeedStart(int c)
     {
-        var a = new int[catNames.Length];
-        int s = 0;
-        for (int i = 0; i < a.Length; i++) { a[i] = s; s += catSize[i]; }
-        return a;
+        int t = 0;
+        for (int i = 0; i < c; i++) t += seedSize[i];
+        return t;
+    }
+
+    static ThemeLibForm()
+    {
+        int real = catNames.Length - 1;
+        int seedTotal = 0;
+        foreach (int s in seedSize) seedTotal += s;
+        int extras = TargetTotal - seedTotal;
+        int per = extras / real, rem = extras - per * real;
+
+        catSize = new int[catNames.Length];
+        for (int c = 0; c < catNames.Length; c++)
+        {
+            if (c == dynCat) { catSize[c] = 0; continue; }
+            catSize[c] = seedSize[c] + per + (c < rem ? 1 : 0);
+        }
+        catStart = new int[catNames.Length];
+        int s0 = 0;
+        for (int c = 0; c < catNames.Length; c++) { catStart[c] = s0; s0 += catSize[c]; }
+
+        themes = new string[TargetTotal, 4];
+        int row = 0;
+        for (int c = 0; c < real; c++)
+        {
+            int sc = seedSize[c], seedBase = SeedStart(c);
+            for (int k = 0; k < sc; k++)
+                for (int q = 0; q < 4; q++)
+                    themes[row + k, q] = seedThemes[seedBase + k, q];
+            row += sc;
+            for (int k = 0; k < catSize[c] - sc; k++)
+            {
+                string[] g = GenTheme(c, k);
+                themes[row, 0] = g[0]; themes[row, 1] = g[1]; themes[row, 2] = g[2]; themes[row, 3] = g[3];
+                row++;
+            }
+        }
+    }
+
+    // 在某一类的种子配色上衍生一套：背景轻微明暗偏移，文字取反差色
+    static string[] GenTheme(int c, int k)
+    {
+        int si = SeedStart(c) + (k % seedSize[c]);
+        Color bg0 = Cfg.C(seedThemes[si, 1]);
+        float bgF = (k % 3 - 1) * 0.12f;
+        Color bg = Cfg.Shade(bg0, bgF);
+        float lum = (0.299f * bg.R + 0.587f * bg.G + 0.114f * bg.B) / 255f;
+        Color tc, dc;
+        if (lum < 0.5f) { tc = Cfg.Shade(bg, 0.72f); dc = Cfg.Shade(bg, 0.34f); }
+        else            { tc = Cfg.Shade(bg, -0.72f); dc = Cfg.Shade(bg, -0.34f); }
+        return new string[] { catNames[c] + "·" + (k + 1), Cfg.Hex(bg), Cfg.Hex(tc), Cfg.Hex(dc) };
     }
 
     const int perPage = 12;          // 一页放 12 套，多了就翻页
@@ -62,7 +114,7 @@ class ThemeLibForm : Form
     static readonly string[] dynKinds = { "fog", "rain", "sun", "rain+sun", "fog+rain", "fog+sun", "fog+rain+sun", "lock", "clear",
                                           "bow", "bow2", "bow3" };
 
-    static readonly string[,] themes = new string[,]
+    static readonly string[,] seedThemes = new string[,]
     {
         // ---- 暗夜
         { "墨绿",  "#0E1418", "#6EF7A0", "#6E8A7C" },

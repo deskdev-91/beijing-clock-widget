@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// 分类配色库：30 类 · 450 色（每类 15 色）
+// 分类配色库：30 类 · 1050 色（每类 35 色：15 手工调配 + 20 同色系明暗衍生）
 class PaletteForm : Form
 {
     const float UI = 1.34f;
@@ -18,7 +18,9 @@ class PaletteForm : Form
                                           "莓果", "薄荷", "香槟", "复古", "宝石", "和风",
                                           "水墨", "极地", "丛林", "沙海", "花火", "电子", "奶咖", "夜店", "灰阶",
                                           "精选" };
-    static readonly string[][] catColors = new string[][]
+
+    // 手工调配的基础色板（每类 15 色）
+    static readonly string[][] seedColors = new string[][]
     {
         new string[] { "#000000","#111111","#1C1F22","#2E3238","#3F454C","#6B7178",
                        "#9AA1A8","#C7CDD3","#E8EDF2","#FFFFFF","#F4F6F8","#0E1418",
@@ -122,6 +124,31 @@ class PaletteForm : Form
                        "#FF3D6E","#5CFFC8","#FFD36E","#2B2B33","#3EE0A8" }
     };
 
+    const int ExtraPerCat = 20;          // 每类再衍生 20 色 → 每类 35 色
+    static readonly string[][] catColors;
+
+    // 明暗衍生步长：在种子色基础上交替提亮 / 压暗，保持同一色系
+    static readonly float[] shadeSteps = { 0.18f, -0.22f, 0.40f, -0.45f, 0.62f, -0.66f, 0.80f, -0.80f };
+
+    static string[] Pad(string[] seed, int extra)
+    {
+        var list = new List<string>(seed);
+        for (int k = 0; k < extra; k++)
+        {
+            Color s = Cfg.C(seed[k % seed.Length]);
+            Color c = Cfg.Shade(s, shadeSteps[k % shadeSteps.Length]);
+            list.Add(Cfg.Hex(c));
+        }
+        return list.ToArray();
+    }
+
+    static PaletteForm()
+    {
+        catColors = new string[seedColors.Length][];
+        for (int c = 0; c < seedColors.Length; c++)
+            catColors[c] = Pad(seedColors[c], ExtraPerCat);
+    }
+
     // 每个分类实际有几色（数量取自 catColors 各组长度）
     static int CatCount(int c)
     {
@@ -138,9 +165,18 @@ class PaletteForm : Form
         return n;
     }
 
+    const int perPage = 18;             // 一页 18 格，多了翻页
+    static int page;
+
+    static int PageCount(int c)
+    {
+        int n = CatCount(c);
+        return n == 0 ? 1 : (n + perPage - 1) / perPage;
+    }
+
     int cat;
     int target;              // 0 背景 1 时间字 2 日期字
-    Rectangle rClose;
+    Rectangle rClose, rPrev, rNext;
     Rectangle[] rCat = new Rectangle[32];
     Rectangle[] rTarget = new Rectangle[3];
     Rectangle[] rSwatch = new Rectangle[18];
@@ -161,6 +197,8 @@ class PaletteForm : Form
         Text = "颜色库";
 
         rClose = new Rectangle(486, 14, 20, 20);
+        rPrev = new Rectangle(398, 14, 22, 22);
+        rNext = new Rectangle(452, 14, 22, 22);
         for (int i = 0; i < 3; i++) rTarget[i] = new Rectangle(34 + i * 104, 58, 96, 26);
         for (int i = 0; i < catNames.Length; i++)
             rCat[i] = new Rectangle(34 + (i % 6) * 78, 92 + (i / 6) * 28, 70, 24);
@@ -174,19 +212,33 @@ class PaletteForm : Form
         for (int i = 0; i < catNames.Length; i++) hits[rCat[i]] = "c" + i;
         hits[rDone] = "done";
         SyncSwatchHits();
+        SyncPagerHits();
     }
 
     Point L(Point p) { return new Point((int)(p.X / UI), (int)(p.Y / UI)); }
 
-    // 切换分类后重算有效色块（「精选」只占 14 格，剩下的空格不能算命中）
+    // 切换分类 / 翻页后重算有效色块（超出本页的空格不算命中）
     void SyncSwatchHits()
     {
         int n = CatCount(cat);
+        int first = page * perPage;
         for (int i = 0; i < rSwatch.Length; i++)
         {
-            if (i < n) hits[rSwatch[i]] = "s" + i;
+            int gi = first + i;
+            if (gi < n) hits[rSwatch[i]] = "s" + gi;
             else hits.Remove(rSwatch[i]);
         }
+    }
+
+    void SyncPagerHits()
+    {
+        int pc = PageCount(cat);
+        if (pc > 1)
+        {
+            if (page > 0) hits[rPrev] = "prev"; else hits.Remove(rPrev);
+            if (page < pc - 1) hits[rNext] = "next"; else hits.Remove(rNext);
+        }
+        else { hits.Remove(rPrev); hits.Remove(rNext); }
     }
 
     string Hit(Point p)
@@ -275,6 +327,23 @@ class PaletteForm : Form
         DrawText(g, TotalColors() + " 色 · 先选要改的部位，再点色块立即生效", 24, 38, 8.6f, Color.FromArgb(162, 183, 197), false);
         DrawChip(g, rClose, "✕", false, hover == "close", 9f);
 
+        // 分页箭头
+        int pc = PageCount(cat);
+        if (pc > 1)
+        {
+            DrawChip(g, rPrev, "‹", false, hover == "prev", 12f);
+            DrawChip(g, rNext, "›", false, hover == "next", 12f);
+            using (var f = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var b = new SolidBrush(Color.FromArgb(196, 214, 226)))
+            {
+                var fmt = new StringFormat();
+                fmt.Alignment = StringAlignment.Center;
+                fmt.LineAlignment = StringAlignment.Center;
+                g.DrawString((page + 1) + "/" + pc, f, b,
+                    new RectangleF(420, 14, 32, 22), fmt);
+            }
+        }
+
         // 目标
         string[] tg = { "背景", "时间字", "日期字" };
         string[] tv = { Cfg.Bg, Cfg.TimeColor, Cfg.DateColor };
@@ -295,16 +364,19 @@ class PaletteForm : Form
         for (int i = 0; i < catNames.Length; i++)
             DrawChip(g, rCat[i], catNames[i], cat == i, hover == "c" + i, 8.6f);
 
-        // 色块
+        // 色块（当前页）
         var colors = catColors[cat];
-        int nc = CatCount(cat);
-        for (int i = 0; i < nc; i++)
+        int n = CatCount(cat);
+        int first = page * perPage;
+        for (int i = 0; i < perPage; i++)
         {
-            Color c = Cfg.C(colors[i]);
+            int gi = first + i;
+            if (gi >= n) break;
+            Color c = Cfg.C(colors[gi]);
             using (var p = Round(rSwatch[i], 7))
             {
                 using (var b = new SolidBrush(c)) g.FillPath(b, p);
-                bool hot = hover == "s" + i;
+                bool hot = hover == "s" + gi;
                 using (var pen = new Pen(Color.FromArgb(hot ? 220 : 70, 255, 255, 255), hot ? 2f : 1f))
                     g.DrawPath(pen, p);
             }
@@ -313,7 +385,7 @@ class PaletteForm : Form
             using (var b = new SolidBrush(lum > 140 ? Color.FromArgb(30, 34, 38) : Color.FromArgb(240, 245, 250)))
             {
                 g.TextRenderingHint = TextRenderingHint.AntiAlias;
-                g.DrawString(colors[i].Substring(1), f, b, rSwatch[i].X + 6, rSwatch[i].Y + 21);
+                g.DrawString(colors[gi].Substring(1), f, b, rSwatch[i].X + 6, rSwatch[i].Y + 21);
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             }
         }
@@ -387,12 +459,18 @@ class PaletteForm : Form
         string h = Hit(L(e.Location));
         if (h == "") return;
         if (h == "close" || h == "done") { Close(); return; }
+        if (h == "prev" || h == "next")
+        {
+            int np = page + (h == "next" ? 1 : -1);
+            if (np >= 0 && np < PageCount(cat)) { page = np; SyncSwatchHits(); SyncPagerHits(); Invalidate(); }
+            return;
+        }
         if (h.StartsWith("t")) { target = int.Parse(h.Substring(1)); Invalidate(); return; }
-        if (h.StartsWith("c")) { cat = int.Parse(h.Substring(1)); SyncSwatchHits(); Invalidate(); return; }
+        if (h.StartsWith("c")) { cat = int.Parse(h.Substring(1)); page = 0; SyncSwatchHits(); SyncPagerHits(); Invalidate(); return; }
         if (h.StartsWith("s"))
         {
-            int i = int.Parse(h.Substring(1));
-            if (i < CatCount(cat)) Apply(catColors[cat][i]);
+            int gi = int.Parse(h.Substring(1));
+            if (gi < CatCount(cat)) Apply(catColors[cat][gi]);
             return;
         }
     }
@@ -414,12 +492,20 @@ class PaletteForm : Form
     static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
     // 离屏自检用
-    public void __SetCat(int i) { if (i >= 0 && i < catNames.Length) { cat = i; SyncSwatchHits(); } }
+    public void __SetCat(int i) { __SetCatPage(i, 0); }
+    public void __SetCatPage(int i, int p)
+    {
+        if (i < 0 || i >= catNames.Length) return;
+        cat = i;
+        page = (p >= 0 && p < PageCount(i)) ? p : 0;
+        SyncSwatchHits();
+        SyncPagerHits();
+    }
     public int __CatCount { get { return catNames.Length; } }
     public string[] __CatNames { get { return catNames; } }
     public string[] __Colors(int i) { return catColors[i]; }
 
-    // 离屏自检：把 450 个色块逐个"点"一遍，看命中区和取色对不对
+    // 离屏自检：把全部色块逐个"点"一遍，看命中区和取色对不对
     public string __ClickAll()
     {
         var sb = new System.Text.StringBuilder();
@@ -428,22 +514,27 @@ class PaletteForm : Form
         int miss = 0, ok = 0, bad = 0;
         for (int c = 0; c < catNames.Length; c++)
         {
-            __SetCat(c);
-            int n = CatCount(c);
-            for (int i = 0; i < rSwatch.Length; i++)
+            int pages = PageCount(c);
+            for (int p = 0; p < pages; p++)
             {
-                var pt = new Point(rSwatch[i].X + 12, rSwatch[i].Y + 12);
-                string h = Hit(pt);
-                if (i < n)
+                __SetCatPage(c, p);
+                int n = CatCount(c);
+                for (int i = 0; i < rSwatch.Length; i++)
                 {
-                    if (h != "s" + i) { miss++; sb.Append("MISS c").Append(c).Append(" s").Append(i).Append(" "); }
-                    string want = catColors[c][i];
-                    target = 0;
-                    Apply(want);
-                    if (string.Compare(Cfg.Bg, want, true) != 0) { bad++; sb.Append("BAD c").Append(c).Append(" s").Append(i).Append(" "); }
-                    else ok++;
+                    int gi = page * perPage + i;
+                    var pt = new Point(rSwatch[i].X + 12, rSwatch[i].Y + 12);
+                    string h = Hit(pt);
+                    if (gi < n)
+                    {
+                        if (h != "s" + gi) { miss++; sb.Append("MISS c").Append(c).Append(" s").Append(gi).Append(" "); }
+                        string want = catColors[c][gi];
+                        target = 0;
+                        Apply(want);
+                        if (string.Compare(Cfg.Bg, want, true) != 0) { bad++; sb.Append("BAD c").Append(c).Append(" s").Append(gi).Append(" "); }
+                        else ok++;
+                    }
+                    else if (h != "") { miss++; sb.Append("GHOST c").Append(c).Append(" s").Append(gi).Append(" "); }
                 }
-                else if (h != "") { miss++; sb.Append("GHOST c").Append(c).Append(" s").Append(i).Append(" "); }
             }
         }
         Cfg.Bg = keepBg; Cfg.TimeColor = keepT; Cfg.DateColor = keepD;
