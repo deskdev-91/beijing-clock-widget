@@ -3811,7 +3811,7 @@ static class Program
             }
             if (themeOff.EndsWith(".click"))
             {
-                // 主题库自检：1050 套逐个点一遍
+                // 主题库自检：2500 套逐个点一遍
                 File.WriteAllText(themeOff, dlg.__ClickAllThemes(), Encoding.UTF8);
                 return;
             }
@@ -3859,7 +3859,7 @@ static class Program
             if (paletteCat >= 0) dlg.__SetCat(paletteCat);
             if (paletteOff.EndsWith(".click"))
             {
-                // 颜色库自检：1050 个色块逐个点一遍
+                // 颜色库自检：2500 个色块逐个点一遍
                 File.WriteAllText(paletteOff, dlg.__ClickAll(), Encoding.UTF8);
                 return;
             }

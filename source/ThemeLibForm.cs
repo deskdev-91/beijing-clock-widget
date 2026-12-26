@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// 独立主题库：31 类 · 1050 套整套配色（背景 / 时间字 / 日期字；渐变类为双色底）
+// 独立主题库：31 类 · 2500 套整套配色（背景 / 时间字 / 日期字；渐变类为双色底）
 class ThemeLibForm : Form
 {
     const float UI = 1.34f;
@@ -37,7 +37,7 @@ class ThemeLibForm : Form
         return a;
     }
 
-    const int TargetTotal = 1050;
+    const int TargetTotal = 2500;
     static readonly int[] catSize;
     static readonly int[] catStart;
     static readonly string[,] themes;
@@ -85,18 +85,70 @@ class ThemeLibForm : Form
         }
     }
 
-    // 在某一类的种子配色上衍生一套：背景轻微明暗偏移，文字取反差色
+    // 在某一类的种子配色上衍生一套：背景做同色系的偏色 + 明暗漂移，文字取够反差的颜色
     static string[] GenTheme(int c, int k)
     {
         int si = SeedStart(c) + (k % seedSize[c]);
         Color bg0 = Cfg.C(seedThemes[si, 1]);
-        float bgF = (k % 3 - 1) * 0.12f;
-        Color bg = Cfg.Shade(bg0, bgF);
+        double h, s, v;
+        ToHsv(bg0, out h, out s, out v);
+        double hue = (h + (Rnd01(c, k, 1) * 30 - 15) + 360) % 360;   // 同色系里轻微换调
+        double sat = Clamp01(s * (s < 0.12 ? 0.85 + Rnd01(c, k, 2) * 0.20       // 近中性色别染上色偏
+                                         : 0.78 + Rnd01(c, k, 2) * 0.44));
+        double dl = Rnd01(c, k, 3) * 2 - 1;
+        if (dl > 0 && 1 - v < 0.06) dl = -dl;
+        if (dl < 0 && v < 0.06) dl = -dl;
+        double vv = Clamp01(v + dl * (dl >= 0 ? 1 - v : v) * 0.55);
+        Color bg = FromHsv(hue, sat, vv);
         float lum = (0.299f * bg.R + 0.587f * bg.G + 0.114f * bg.B) / 255f;
         Color tc, dc;
         if (lum < 0.5f) { tc = Cfg.Shade(bg, 0.72f); dc = Cfg.Shade(bg, 0.34f); }
-        else            { tc = Cfg.Shade(bg, -0.72f); dc = Cfg.Shade(bg, -0.34f); }
+        else            { tc = Cfg.Shade(bg, -0.76f); dc = Cfg.Shade(bg, -0.52f); }   // 浅底：标题日期也要压深，别糊在底上
         return new string[] { catNames[c] + "·" + (k + 1), Cfg.Hex(bg), Cfg.Hex(tc), Cfg.Hex(dc) };
+    }
+
+    // 由 (分类, 序号, 用途) 直接算出的确定性随机数，保证每次启动生成的配色完全一样
+    static double Rnd01(int a, int b, int salt)
+    {
+        unchecked
+        {
+            int x = a * 374761393 + b * 668265263 + salt * 1274126177;
+            x = (x ^ (x >> 13)) * 1274126177;
+            x ^= x >> 16;
+            return (x & 0x7FFFFFFF) / (double)0x7FFFFFFF;
+        }
+    }
+
+    static double Clamp01(double x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+    static int Clamp255(double x) { int i = (int)Math.Round(x); return i < 0 ? 0 : (i > 255 ? 255 : i); }
+
+    static void ToHsv(Color c, out double h, out double s, out double v)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
+        v = mx;
+        double d = mx - mn;
+        s = mx <= 0 ? 0 : d / mx;
+        if (d <= 0) { h = 0; return; }
+        if (mx == r) h = ((g - b) / d) % 6;
+        else if (mx == g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+    }
+
+    static Color FromHsv(double h, double s, double v)
+    {
+        h = ((h % 360) + 360) % 360;
+        double c = v * s, x = c * (1 - Math.Abs((h / 60) % 2 - 1)), m = v - c;
+        double r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; }
+        else if (h < 120) { r = x; g = c; }
+        else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; }
+        else if (h < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        return Color.FromArgb(Clamp255((r + m) * 255), Clamp255((g + m) * 255), Clamp255((b + m) * 255));
     }
 
     const int perPage = 12;          // 一页放 12 套，多了就翻页
@@ -634,7 +686,20 @@ class ThemeLibForm : Form
     {
         const int gradCat = 13;                 // 「渐变」是第 14 个分类
         int baseIdx = catStart[gradCat];
-        return (i >= baseIdx && i < baseIdx + grad2.Length) ? grad2[i - baseIdx] : "";
+        int last = baseIdx + catSize[gradCat];
+        if (i < baseIdx || i >= last) return "";
+        int k = i - baseIdx;
+        if (k < grad2.Length) return grad2[k];
+        // 衍生的渐变套：第二个底色换一段色相，并沿同一明暗方向拉开一点亮度
+        // （暗底更暗、亮底更亮），文字反差按第一个底色算出来仍然成立
+        Color a = Cfg.C(themes[i, 1]);
+        double h, s, v;
+        ToHsv(a, out h, out s, out v);
+        double lum = (0.299 * a.R + 0.587 * a.G + 0.114 * a.B) / 255.0;
+        double h2 = (h + 40 + Rnd01(gradCat, k, 7) * 40) % 360;
+        double v2 = Clamp01(v + (lum < 0.5 ? 0.12 : -0.14));
+        Color b = FromHsv(h2, Clamp01(s * 0.95 + 0.10), v2);
+        return Cfg.Hex(b);
     }
 
     int cat;

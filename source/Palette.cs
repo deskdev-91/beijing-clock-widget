@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// 分类配色库：30 类 · 1050 色（每类 35 色：15 手工调配 + 20 同色系明暗衍生）
+// 分类配色库：30 类 · 2500 色（每类 83~84 色：15 手工调配 + 同色系偏色/明暗衍生）
 class PaletteForm : Form
 {
     const float UI = 1.34f;
@@ -124,29 +124,81 @@ class PaletteForm : Form
                        "#FF3D6E","#5CFFC8","#FFD36E","#2B2B33","#3EE0A8" }
     };
 
-    const int ExtraPerCat = 20;          // 每类再衍生 20 色 → 每类 35 色
+    const int TargetTotal = 2500;         // 全库目标色数，按分类均分
     static readonly string[][] catColors;
 
-    // 明暗衍生步长：在种子色基础上交替提亮 / 压暗，保持同一色系
-    static readonly float[] shadeSteps = { 0.18f, -0.22f, 0.40f, -0.45f, 0.62f, -0.66f, 0.80f, -0.80f };
-
-    static string[] Pad(string[] seed, int extra)
+    // 在种子色上衍生：色相轻微偏移 + 饱和度浮动 + 明暗浮动，保持同一色系但不重样
+    static string[] Grow(string[] seed, int extra, int ci)
     {
         var list = new List<string>(seed);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in seed) seen.Add(s);
+        var rnd = new Random(7919 * (ci + 1) + 13);
         for (int k = 0; k < extra; k++)
         {
-            Color s = Cfg.C(seed[k % seed.Length]);
-            Color c = Cfg.Shade(s, shadeSteps[k % shadeSteps.Length]);
-            list.Add(Cfg.Hex(c));
+            Color s0 = Cfg.C(seed[k % seed.Length]);
+            double h, s, v;
+            ToHsv(s0, out h, out s, out v);
+            double hue = (h + 14 - rnd.NextDouble() * 28 + 360) % 360;
+            double sat = Clamp01(s * (s < 0.12 ? 0.85 + rnd.NextDouble() * 0.20     // 近中性色别染上色偏
+                                                 : 0.74 + rnd.NextDouble() * 0.52));
+            double dl = rnd.NextDouble() * 2 - 1;                  // -1 压暗 … +1 提亮
+            if (dl > 0 && 1 - v < 0.06) dl = -dl;                  // 已经接近纯白就只能压暗
+            if (dl < 0 && v < 0.06) dl = -dl;                      // 已经接近纯黑就只能提亮
+            double vv = Clamp01(v + dl * (dl >= 0 ? 1 - v : v) * 0.92);
+            string hex = Cfg.Hex(FromHsv(hue, sat, vv));
+            for (int guard = 0; guard < 6 && seen.Contains(hex); guard++)   // 撞色就再挪一点
+            {
+                vv = Clamp01(vv + (guard % 2 == 0 ? 0.012 : -0.012) * (guard + 1));
+                hex = Cfg.Hex(FromHsv(hue, sat, vv));
+            }
+            seen.Add(hex);
+            list.Add(hex);
         }
         return list.ToArray();
     }
 
+    static double Clamp01(double x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+    static int Clamp255(double x) { int i = (int)Math.Round(x); return i < 0 ? 0 : (i > 255 ? 255 : i); }
+
+    static void ToHsv(Color c, out double h, out double s, out double v)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
+        v = mx;
+        double d = mx - mn;
+        s = mx <= 0 ? 0 : d / mx;
+        if (d <= 0) { h = 0; return; }
+        if (mx == r) h = ((g - b) / d) % 6;
+        else if (mx == g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+    }
+
+    static Color FromHsv(double h, double s, double v)
+    {
+        h = ((h % 360) + 360) % 360;
+        double c = v * s, x = c * (1 - Math.Abs((h / 60) % 2 - 1)), m = v - c;
+        double r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; }
+        else if (h < 120) { r = x; g = c; }
+        else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; }
+        else if (h < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        return Color.FromArgb(Clamp255((r + m) * 255), Clamp255((g + m) * 255), Clamp255((b + m) * 255));
+    }
+
     static PaletteForm()
     {
+        int seedTotal = 0;
+        for (int c = 0; c < seedColors.Length; c++) seedTotal += seedColors[c].Length;
+        int extras = TargetTotal - seedTotal;
+        int per = extras / seedColors.Length, rem = extras - per * seedColors.Length;
         catColors = new string[seedColors.Length][];
         for (int c = 0; c < seedColors.Length; c++)
-            catColors[c] = Pad(seedColors[c], ExtraPerCat);
+            catColors[c] = Grow(seedColors[c], per + (c < rem ? 1 : 0), c);
     }
 
     // 每个分类实际有几色（数量取自 catColors 各组长度）
