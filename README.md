@@ -1,8 +1,8 @@
-# 北京时间小窗 · Beijing Clock Widget
+﻿# 北京时间小窗 · Beijing Clock Widget
 
 C# WinForms 手写的桌面小窗时钟：单 exe、不联网（天气为本地演算的动态装饰层）、不写注册表。
 
-当前版本：**v1.3.14**（单 exe，下载即用）
+当前版本：**v1.4.0**（单 exe，下载即用）
 
 ## 功能
 
