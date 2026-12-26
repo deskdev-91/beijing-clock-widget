@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// 独立主题库：31 类 · 2500 套整套配色（背景 / 时间字 / 日期字；渐变类为双色底）
+// 独立主题库：31 类 · 3500 套整套配色（背景 / 时间字 / 日期字；渐变类为双色底）
 class ThemeLibForm : Form
 {
     const float UI = 1.34f;
@@ -37,7 +37,7 @@ class ThemeLibForm : Form
         return a;
     }
 
-    const int TargetTotal = 2500;
+    const int TargetTotal = 3500;
     static readonly int[] catSize;
     static readonly int[] catStart;
     static readonly string[,] themes;
@@ -99,11 +99,14 @@ class ThemeLibForm : Form
         if (dl > 0 && 1 - v < 0.06) dl = -dl;
         if (dl < 0 && v < 0.06) dl = -dl;
         double vv = Clamp01(v + dl * (dl >= 0 ? 1 - v : v) * 0.55);
+        // 中间调的底色配什么字都发灰，往两侧推出去，卡片才有干净的明暗反差
+        if (vv > 0.32 && vv < 0.52) vv = Math.Max(0.02, vv - 0.15);
+        else if (vv >= 0.52 && vv < 0.68) vv = Math.Min(0.98, vv + 0.16);
         Color bg = FromHsv(hue, sat, vv);
         float lum = (0.299f * bg.R + 0.587f * bg.G + 0.114f * bg.B) / 255f;
         Color tc, dc;
-        if (lum < 0.5f) { tc = Cfg.Shade(bg, 0.72f); dc = Cfg.Shade(bg, 0.34f); }
-        else            { tc = Cfg.Shade(bg, -0.76f); dc = Cfg.Shade(bg, -0.52f); }   // 浅底：标题日期也要压深，别糊在底上
+        if (lum < 0.5f) { tc = Cfg.Shade(bg, 0.86f); dc = Cfg.Shade(bg, 0.42f); }
+        else            { tc = Cfg.Shade(bg, -0.88f); dc = Cfg.Shade(bg, -0.62f); }   // 浅底/中间调：文字都往两端拉开，避免糊在底上
         return new string[] { catNames[c] + "·" + (k + 1), Cfg.Hex(bg), Cfg.Hex(tc), Cfg.Hex(dc) };
     }
 

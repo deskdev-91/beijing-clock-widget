@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-// 分类配色库：30 类 · 2500 色（每类 83~84 色：15 手工调配 + 同色系偏色/明暗衍生）
+// 分类配色库：30 类 · 3500 色（每类 116~117 色：15 手工调配 + 同色系偏色/明暗衍生）
 class PaletteForm : Form
 {
     const float UI = 1.34f;
@@ -124,7 +124,7 @@ class PaletteForm : Form
                        "#FF3D6E","#5CFFC8","#FFD36E","#2B2B33","#3EE0A8" }
     };
 
-    const int TargetTotal = 2500;         // 全库目标色数，按分类均分
+    const int TargetTotal = 3500;         // 全库目标色数，按分类均分
     static readonly string[][] catColors;
 
     // 在种子色上衍生：色相轻微偏移 + 饱和度浮动 + 明暗浮动，保持同一色系但不重样
